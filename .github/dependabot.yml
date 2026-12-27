@@ -1,0 +1,20 @@
+# ABOUTME: Weekly update pull requests, after a waiting period; security fixes are not delayed.
+# ABOUTME: Compare with renovate.json in the secure-delivery-demo repository.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
