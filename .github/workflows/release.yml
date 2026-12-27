@@ -1,0 +1,47 @@
+# ABOUTME: On main: build a package, sign its provenance, then wait for approval to "deploy".
+# ABOUTME: The deploy job only prints the identity a cloud role would check; nothing is deployed.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build and attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # proves this workflow's identity to the signing service
+      attestations: write # stores the signed statement
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - app | gzip -n > app.tar.gz
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: app.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: app.tar.gz
+
+  deploy:
+    name: deploy (identity only)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # a real deployment would exchange this token for a short-lived cloud role
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/show_identity.py
