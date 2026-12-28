@@ -23,6 +23,7 @@ jobs:
       - run: pip install --requirement app/requirements.txt
       - run: python -m unittest
         working-directory: app
+      - run: docker build --tag lab:test app
 
   dependencies:
     name: dependency review
