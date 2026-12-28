@@ -1,5 +1,5 @@
 # ABOUTME: In-memory SQLite store of fictional services and their owners.
-# ABOUTME: Queries use parameters, so user input is never part of the SQL text.
+# ABOUTME: UNSAFE ON PURPOSE in this branch: the query is built from user input.
 import sqlite3
 
 
@@ -13,5 +13,5 @@ def connect() -> sqlite3.Connection:
 
 
 def owner_of(connection: sqlite3.Connection, name: str) -> str | None:
-    row = connection.execute("SELECT owner FROM services WHERE name = ?", (name,)).fetchone()
+    row = connection.execute(f"SELECT owner FROM services WHERE name = '{name}'").fetchone()
     return row[0] if row else None
