@@ -1,4 +1,4 @@
-# ABOUTME: On main: build a package, sign its provenance, then wait for approval to "deploy".
+# ABOUTME: On main: build a package and an image, sign both, then wait for approval, verify and "deploy".
 # ABOUTME: The deploy job only prints the identity a cloud role would check; nothing is deployed.
 name: release
 
@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  IMAGE: ghcr.io/frankmeds/secure-delivery-lab
 
 jobs:
   build:
@@ -31,17 +34,72 @@ jobs:
           name: package
           path: app.tar.gz
 
+  image:
+    name: build image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # pushes the image; this job can't sign
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag "$IMAGE:$GITHUB_SHA" app
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+      - name: Push and keep the digest
+        id: push
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          reference=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          echo "digest=${reference##*@}" >> "$GITHUB_OUTPUT"
+
+  sign:
+    name: sign image
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write # the signature is stored next to the image
+      id-token: write # the workflow's identity replaces a signing key
+    env:
+      DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+      - run: .github/scripts/cosign.sh sign "$IMAGE@$DIGEST"
+
   deploy:
     name: deploy (identity only)
-    needs: build
+    needs: [build, image, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: production
     permissions:
       contents: read
       id-token: write # a real deployment would exchange this token for a short-lived cloud role
+      packages: read # reads the image and its signature
+    env:
+      DIGEST: ${{ needs.image.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+      - name: Refuse an image that this workflow didn't sign on main
+        run: .github/scripts/cosign.sh verify "$IMAGE@$DIGEST"
       - run: python3 .github/scripts/show_identity.py

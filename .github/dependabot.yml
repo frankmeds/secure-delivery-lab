@@ -9,6 +9,12 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 30
+  - package-ecosystem: docker
+    directory: /app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:
